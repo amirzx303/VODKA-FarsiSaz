@@ -1,0 +1,29 @@
+name: Build Farsi installer
+on:
+  push: { branches: [main] }
+  workflow_dispatch:
+permissions: { contents: write }
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: 7z x source.zip -y
+      - uses: pnpm/action-setup@v4
+        with: { version: 11 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: pnpm install --frozen-lockfile
+        working-directory: launcher
+      - run: pnpm run build
+        working-directory: launcher
+      - run: rustup show; cargo build --release --locked
+        working-directory: launcher/src-tauri
+      - name: Build installer
+        shell: cmd
+        run: C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe /nologo /codepage:65001 /target:winexe /out:VODKA-FarsiSaz.exe /r:System.Windows.Forms.dll /r:System.Drawing.dll /resource:launcher\src-tauri\target\release\larp-launcher.exe,launcher installer\FarsiSaz.cs
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: فارسی‌ساز VODKA v1.0.${{ github.run_number }}
+          files: VODKA-FarsiSaz.exe
