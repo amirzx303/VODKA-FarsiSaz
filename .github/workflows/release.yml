@@ -3,12 +3,58 @@ on:
   push: { branches: [main] }
   workflow_dispatch:
 permissions: { contents: write }
+env:
+  VODKA_TAG: v0.8.1
 jobs:
   build:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
       - run: 7z x source.zip -y
+
+      # ---- vodka.exe با منوی F10 فارسی (روی سورس رسمی ودکا) ----
+      - uses: actions/checkout@v4
+        with:
+          repository: skuza-oss/vodka
+          ref: ${{ env.VODKA_TAG }}
+          path: vodka-src
+      - name: Apply Farsi F10 crates
+        shell: pwsh
+        run: |
+          Copy-Item -Path crates\* -Destination vodka-src\crates -Recurse -Force
+          Get-ChildItem vodka-src\crates\larp-overlay\assets | Select-Object -ExpandProperty Name
+      - name: Build vodka.exe (Farsi F10)
+        id: game
+        continue-on-error: true
+        shell: pwsh
+        working-directory: vodka-src
+        env:
+          RUSTFLAGS: -C target-cpu=x86-64-v3
+          CARGO_PROFILE_RELEASE_LTO: fat
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "1"
+        run: |
+          rustup show
+          cargo build --release --locked -p larp --target x86_64-pc-windows-msvc 2>&1 | Tee-Object -FilePath ..\f10-build.log
+          if ($LASTEXITCODE -ne 0) {
+            Write-Host "=== آخرین خط‌های خطا ==="
+            Get-Content ..\f10-build.log -Tail 60
+            throw "cargo build failed"
+          }
+          Copy-Item target\x86_64-pc-windows-msvc\release\vodka.exe ..\vodka-farsi.exe
+          if (-not (Test-Path ..\vodka-farsi.exe)) { throw "vodka.exe not found after build" }
+      - name: Save F10 build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: f10-build-log
+          path: f10-build.log
+          if-no-files-found: ignore
+      - name: Warn if F10 build failed
+        if: steps.game.outcome != 'success'
+        shell: pwsh
+        run: Write-Host "::warning::vodka.exe (F10 فارسی) ساخته نشد؛ نصب‌کننده بدون تیک F10 ساخته می‌شود."
+
+      # ---- لانچر فارسی (ودکا 0.8.1) ----
       - uses: pnpm/action-setup@v4
         with: { version: 11 }
       - uses: actions/setup-node@v4
@@ -19,9 +65,15 @@ jobs:
         working-directory: launcher
       - run: rustup show; cargo build --release --locked
         working-directory: launcher/src-tauri
+
+      # ---- نصب‌کننده ----
       - name: Build installer
-        shell: cmd
-        run: C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe /nologo /codepage:65001 /target:winexe /out:VODKA-FarsiSaz.exe /r:System.Windows.Forms.dll /r:System.Drawing.dll /resource:launcher\src-tauri\target\release\larp-launcher.exe,launcher installer\FarsiSaz.cs
+        shell: pwsh
+        run: |
+          $res = @("/resource:launcher\src-tauri\target\release\larp-launcher.exe,launcher")
+          if (Test-Path vodka-farsi.exe) { $res += "/resource:vodka-farsi.exe,game" }
+          & C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe /nologo /codepage:65001 /target:winexe /out:VODKA-FarsiSaz.exe /r:System.Windows.Forms.dll /r:System.Drawing.dll @res installer\FarsiSaz.cs
+          if ($LASTEXITCODE -ne 0) { throw "csc failed" }
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: v1.0.${{ github.run_number }}
