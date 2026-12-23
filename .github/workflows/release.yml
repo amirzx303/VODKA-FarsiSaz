@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
 permissions: { contents: write }
 env:
-  VODKA_TAG: v0.8.1
+  VODKA_TAG: v0.9.1
 jobs:
   build:
     runs-on: windows-latest
@@ -13,11 +13,14 @@ jobs:
       - run: 7z x source.zip -y
 
       # ---- vodka.exe با منوی F10 فارسی (روی سورس رسمی ودکا) ----
-      - uses: actions/checkout@v4
-        with:
-          repository: skuza-oss/vodka
-          ref: ${{ env.VODKA_TAG }}
-          path: vodka-src
+      - name: Get the official VODKA source
+        shell: pwsh
+        run: |
+          git clone --depth 1 --branch $env:VODKA_TAG https://github.com/skuza-oss/vodka.git vodka-src
+          if ($LASTEXITCODE -ne 0) {
+            git clone --depth 1 --branch $env:VODKA_TAG https://git.vodka.build/skuza/vodka.git vodka-src
+            if ($LASTEXITCODE -ne 0) { throw "could not download VODKA $env:VODKA_TAG" }
+          }
       - name: Apply Farsi F10 crates
         shell: pwsh
         run: |
@@ -54,23 +57,26 @@ jobs:
         shell: pwsh
         run: Write-Host "::warning::vodka.exe (F10 فارسی) ساخته نشد؛ نصب‌کننده بدون تیک F10 ساخته می‌شود."
 
-      # ---- لانچر فارسی (ودکا 0.8.1) ----
+      # ---- لانچر فارسی (ودکا 0.9.1) ----
+      - name: Apply Farsi launcher
+        shell: pwsh
+        run: Copy-Item -Path launcher\* -Destination vodka-src\launcher -Recurse -Force
       - uses: pnpm/action-setup@v4
         with: { version: 11 }
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - run: pnpm install --frozen-lockfile
-        working-directory: launcher
+        working-directory: vodka-src/launcher
       - run: pnpm run build
-        working-directory: launcher
+        working-directory: vodka-src/launcher
       - run: rustup show; cargo build --release --locked
-        working-directory: launcher/src-tauri
+        working-directory: vodka-src/launcher/src-tauri
 
       # ---- نصب‌کننده ----
       - name: Build installer
         shell: pwsh
         run: |
-          $res = @("/resource:launcher\src-tauri\target\release\larp-launcher.exe,launcher")
+          $res = @("/resource:vodka-src\launcher\src-tauri\target\release\larp-launcher.exe,launcher")
           if (Test-Path vodka-farsi.exe) { $res += "/resource:vodka-farsi.exe,game" }
           & C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe /nologo /codepage:65001 /target:winexe /out:VODKA-FarsiSaz.exe /r:System.Windows.Forms.dll /r:System.Drawing.dll @res installer\FarsiSaz.cs
           if ($LASTEXITCODE -ne 0) { throw "csc failed" }
