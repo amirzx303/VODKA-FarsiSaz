@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
 permissions: { contents: write }
 env:
-  VODKA_TAG: v0.9.1
+  VODKA_TAG: v0.9.2
 jobs:
   build:
     runs-on: windows-latest
@@ -16,11 +16,19 @@ jobs:
       - name: Get the official VODKA source
         shell: pwsh
         run: |
-          git clone --depth 1 --branch $env:VODKA_TAG https://github.com/skuza-oss/vodka.git vodka-src
-          if ($LASTEXITCODE -ne 0) {
-            git clone --depth 1 --branch $env:VODKA_TAG https://git.vodka.build/skuza/vodka.git vodka-src
-            if ($LASTEXITCODE -ne 0) { throw "could not download VODKA $env:VODKA_TAG" }
+          # اگر زیپ سورس رسمی را کنار source.zip گذاشته باشید، از همان استفاده می‌شود.
+          $zip = "vodka-$env:VODKA_TAG.zip"
+          if (Test-Path $zip) {
+            7z x $zip -ovodka-zip -y | Out-Null
+            Move-Item vodka-zip\vodka vodka-src
+          } else {
+            foreach ($url in "https://git.gtahub.st/skuza/vodka.git", "https://github.com/skuza-oss/vodka.git", "https://git.vodka.build/skuza/vodka.git") {
+              git clone --depth 1 --branch $env:VODKA_TAG $url vodka-src
+              if ($LASTEXITCODE -eq 0) { break }
+              Remove-Item vodka-src -Recurse -Force -ErrorAction SilentlyContinue
+            }
           }
+          if (-not (Test-Path vodka-src\Cargo.toml)) { throw "could not get VODKA $env:VODKA_TAG" }
       - name: Apply Farsi F10 crates
         shell: pwsh
         run: |
@@ -57,7 +65,7 @@ jobs:
         shell: pwsh
         run: Write-Host "::warning::vodka.exe (F10 فارسی) ساخته نشد؛ نصب‌کننده بدون تیک F10 ساخته می‌شود."
 
-      # ---- لانچر فارسی (ودکا 0.9.1) ----
+      # ---- لانچر فارسی (ودکا 0.9.2) ----
       - name: Apply Farsi launcher
         shell: pwsh
         run: Copy-Item -Path launcher\* -Destination vodka-src\launcher -Recurse -Force
